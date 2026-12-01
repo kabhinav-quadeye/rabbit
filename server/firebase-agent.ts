@@ -14,7 +14,13 @@ import {
 } from "firebase/auth";
 import { connectFirestoreEmulator, getFirestore } from "firebase/firestore";
 import { createFirebaseService } from "../src/firebase-service.ts";
-import { AppError } from "./domain.ts";
+import {
+  changeGoalSuggestions,
+  type GoalSuggestionAction,
+} from "./goal-suggestions.ts";
+import type { GoalSuggestionInbox } from "../src/goal-webfetch.ts";
+import type { Goal, GoalTask } from "../src/types.ts";
+import { AppError, createService } from "./domain.ts";
 import type { AgentTools } from "./mcp.ts";
 
 export function createFirebaseAgent(
@@ -32,7 +38,8 @@ export function createFirebaseAgent(
     crypto.randomUUID(),
   );
   const auth = adminAuth(admin);
-  const collection = adminFirestore(admin).collection("agentKeys");
+  const db = adminFirestore(admin);
+  const collection = db.collection("agentKeys");
   const keys: AgentKeyStore = {
     async expires(uid) {
       return (await collection.doc(uid).get()).data()?.expires;
@@ -52,8 +59,60 @@ export function createFirebaseAgent(
       return key && key.data().expires > Date.now() ? key.id : undefined;
     },
   };
+  const inbox: GoalSuggestionAction = async (uid, goalId, command) => {
+    if (command.kind === "queue" && (await auth.getUser(uid)).disabled)
+      throw new AppError("This Rabbit account is disabled.", 403);
+    const goalRef = db.collection("goals").doc(goalId);
+    const inboxRef = db
+      .collection("goalSuggestionInboxes")
+      .doc(uid)
+      .collection("goals")
+      .doc(goalId);
+    // The inbox is server-only. Recheck membership against the goal inside the
+    // transaction so approval can consume the draft and create exactly one task.
+    return db.runTransaction(async (tx) => {
+      const [goalDoc, inboxDoc] = await Promise.all([
+        tx.get(goalRef),
+        tx.get(inboxRef),
+      ]);
+      const current = goalDoc.data() as Goal | undefined;
+      const state = {
+        users: [],
+        groups: [],
+        posts: [],
+        goals: current ? [current] : [],
+      };
+      const { goal } = createService(state).goalSnapshot(uid, goalId, false);
+      const update = changeGoalSuggestions(
+        goal,
+        command,
+        inboxDoc.data() as GoalSuggestionInbox | undefined,
+      );
+      if (!update.next) return update.result;
+      if (update.description) {
+        const snapshot = await tx.get(
+          db.collection("goalTasks").where("goalId", "==", goalId).limit(500),
+        );
+        const goalTasks = snapshot.docs.map((doc) => doc.data() as GoalTask);
+        const [task] = createService({ ...state, goalTasks }).createTask(
+          uid,
+          goalId,
+          {
+            description: update.description,
+          },
+        );
+        tx.create(db.collection("goalTasks").doc(task.id), task);
+        tx.set(inboxRef, update.next);
+        return task;
+      }
+      tx.set(inboxRef, update.next);
+      return update.result;
+    });
+  };
+
   return {
     keys,
+    inbox,
     close: () => deleteAdmin(admin),
     async authenticate(authorization?: string) {
       try {

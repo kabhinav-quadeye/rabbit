@@ -32,6 +32,7 @@ import {
 } from "./goals";
 import type { Goal, GoalTask } from "./types";
 import type { GoalsApi } from "./useGoals";
+import { GoalSuggestions } from "./GoalSuggestions";
 import { goalWebFetchAvailable } from "./api";
 import { SharedWith, personName, type GoalPeople } from "./GoalPeople";
 
@@ -418,6 +419,13 @@ export function GoalPage({
             <Action onPress={() => onMenu("reached")}>Mark goal reached</Action>
           </View>
         )}
+      {goalWebFetchAvailable && (
+        <GoalSuggestions
+          key={`${people.me}:${goal.id}`}
+          goal={goal}
+          onApprove={api.approveSuggestion}
+        />
+      )}
       <View style={{ flexDirection: "row", gap: 28, alignItems: "flex-start" }}>
         <View
           style={[

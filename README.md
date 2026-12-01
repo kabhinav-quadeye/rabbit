@@ -122,7 +122,7 @@ On the web, open a goal and choose **Goal options → Share with WebFetch**. Cre
 The token works exclusively for that goal and expires in 15 minutes. There is one active WebFetch token per account. You can revoke it in the same dialog. Fetch URLs may be recorded in agent history, so use this dedicated token and keep it private.
 
 - `GET /api/agent/goals?goalId=…&token=…` returns the goal and a page of tasks. Follow `nextOffset` with `&offset=…`.
-- `GET /api/agent/goal-suggestions?goalId=…&token=…&description=…` returns a review path without saving anything. Open the link, sign in to Rabbit, and select **Add task to goal** to save the suggested task.
+- `GET /api/agent/goal-suggestions?goalId=…&token=…&description=…` queues a draft in **Suggested tasks** on the selected goal. Open the goal in Rabbit to add or dismiss the draft. Repeated requests for the same pending or recently reviewed suggestion return `duplicate`.
 
 ### MCP
 

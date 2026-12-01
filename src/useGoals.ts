@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { request } from "./api";
+import { goalSuggestionsPath } from "./goal-webfetch";
 import { HOME_LIMIT, momentum, nextTasks } from "./goals";
 import type {
   Goal,
@@ -64,6 +65,11 @@ export function useGoals(me?: string) {
   };
   const mergeTasks = (changed: GoalTask[]) =>
     setData((d) => d && { ...d, tasks: upsert(d.tasks, changed) });
+  const showNewTopLevelTask = (task: GoalTask) =>
+    setSnapshot((s) => ({
+      ...s,
+      [task.goalId]: [...(s[task.goalId] ?? []), task.id],
+    }));
   const mergeGoal = (goal: Goal) =>
     setData((d) => d && { ...d, goals: upsert(d.goals, [goal]) });
   const dropGoal = (id: string) =>
@@ -129,12 +135,16 @@ export function useGoals(me?: string) {
       );
       mergeTasks(changed);
       // Show new top-level work on Home right away; ranking waits for Refresh.
-      if (!input.parentId)
-        setSnapshot((s) => ({
-          ...s,
-          [goalId]: [...(s[goalId] ?? []), changed[0].id],
-        }));
+      if (!input.parentId) showNewTopLevelTask(changed[0]);
       return changed[0];
+    },
+    async approveSuggestion(goalId: string, suggestionId: string) {
+      const task = await request<GoalTask>(goalSuggestionsPath, "POST", {
+        goalId,
+        suggestionId,
+      });
+      mergeTasks([task]);
+      showNewTopLevelTask(task);
     },
     async updateTask(id: string, input: TaskInput) {
       const task = await request<GoalTask>(`/tasks/${id}`, "PATCH", input);

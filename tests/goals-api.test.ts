@@ -310,18 +310,50 @@ test("a WebFetch key can read and suggest a task for just one goal", async () =>
       );
     assert.equal((await suggest("   ")).status, 400);
     assert.equal((await suggest("Find a tutor", "POST")).status, 405);
-    const draft = await suggest("Find a tutor");
-    assert.equal(draft.status, 200);
-    const review = new URL(draft.data.reviewPath, "https://rabbit.example");
-    assert.equal(review.origin, "https://rabbit.example");
-    assert.equal(review.pathname, "/");
-    assert.equal(review.search, "");
-    assert.ok(!review.href.includes(key.data.token));
-    assert.deepEqual(
-      Object.fromEntries(new URLSearchParams(review.hash.slice(1))),
-      { rabbitGoal: goal, suggestedTask: "Find a tutor" },
-    );
+    const queue = await Promise.all([
+      suggest(" Find a tutor "),
+      suggest("Find a tutor"),
+    ]);
+    assert.deepEqual(queue.map((item) => item.data.status).sort(), [
+      "duplicate",
+      "queued",
+    ]);
+    const inbox = (user: string, goalId = goal) =>
+      app.call(
+        `/agent/goal-suggestions?goalId=${goalId}`,
+        "GET",
+        undefined,
+        user,
+      );
+    assert.equal((await inbox(eve)).status, 404);
+    assert.equal((await inbox(key.data.token)).status, 401);
+    assert.deepEqual((await inbox(alice, other)).data, []);
+    const pending = (await inbox(alice)).data;
+    assert.equal(pending.length, 1);
+    assert.equal(pending[0].description, "Find a tutor");
     assert.deepEqual((await read()).data.tasks, []);
+    const review = (suggestionId: string, method = "POST", user = alice) =>
+      app.call(
+        "/agent/goal-suggestions",
+        method,
+        { goalId: goal, suggestionId },
+        user,
+      );
+    assert.equal((await review(pending[0].id, "POST", eve)).status, 404);
+    const approvals = await Promise.all([
+      review(pending[0].id),
+      review(pending[0].id),
+    ]);
+    assert.deepEqual(approvals.map((item) => item.status).sort(), [200, 404]);
+    assert.equal((await read()).data.tasks[0].description, "Find a tutor");
+    assert.deepEqual((await inbox(alice)).data, []);
+    assert.equal((await suggest("Find a tutor")).data.status, "duplicate");
+    await suggest("Buy a textbook");
+    const [dismissed] = (await inbox(alice)).data;
+    assert.equal((await review(dismissed.id, "DELETE")).status, 200);
+    assert.equal((await suggest("Buy a textbook")).data.status, "duplicate");
+    assert.deepEqual((await inbox(alice)).data, []);
+    assert.equal((await read()).data.tasks.length, 1);
     for (let n = 0; n < 11; n++) {
       assert.equal(
         (
@@ -341,7 +373,7 @@ test("a WebFetch key can read and suggest a task for just one goal", async () =>
     assert.ok(first.tasks.every((task: object) => !("notes" in task)));
     params.set("offset", "10");
     const last = (await read()).data;
-    assert.equal(last.tasks.length, 1);
+    assert.equal(last.tasks.length, 2);
     assert.equal(last.nextOffset, null);
     assert.ok(
       first.tasks.every((task: { id: string }) => task.id !== last.tasks[0].id),

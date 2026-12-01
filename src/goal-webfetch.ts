@@ -1,4 +1,10 @@
 export const goalWebFetchPath = "/agent/goals";
+export const goalSuggestionsPath = "/agent/goal-suggestions";
+export type GoalSuggestion = { id: string; description: string };
+export type GoalSuggestionInbox = {
+  pending: GoalSuggestion[];
+  reviewed: { id: string; until: number }[];
+};
 
 export type GoalTaskSuggestion = { goalId: string; description: string };
 
@@ -16,11 +22,4 @@ export function parseGoalTaskSuggestion(
   if (!validWebFetchGoalId(goalId) || !description || description.length > 500)
     return null;
   return { goalId, description };
-}
-
-export function goalTaskReviewPath({
-  goalId,
-  description,
-}: GoalTaskSuggestion) {
-  return `/#${new URLSearchParams({ rabbitGoal: goalId, suggestedTask: description })}`;
 }

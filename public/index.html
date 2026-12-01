@@ -92,10 +92,10 @@
           >/api/agent/goal-suggestions?goalId=GOAL_ID&amp;token=WEBFETCH_TOKEN&amp;description=TASK_TEXT</code
         >
         on this same origin. URL-encode each value. Use one task description of
-        up to 500 characters per call. Resolve the returned
-        <code>reviewPath</code>
-        against this origin and give the full review link to the user. They sign
-        in, review the task and choose Add task to goal to save it.
+        up to 500 characters per call. A response of <code>queued</code> means
+        the draft is in the user's Suggested tasks section. A response of
+        <code>duplicate</code> means Rabbit already received that suggestion.
+        Tell the user to open the goal in Rabbit to add or dismiss the draft.
       </p>
     </main>
   </body>

@@ -102,6 +102,10 @@ export type State = {
   friendRequests?: FriendRequest[];
   goals?: Goal[];
   goalTasks?: GoalTask[];
+  goalSuggestionInboxes?: Record<
+    string,
+    import("./goal-webfetch.ts").GoalSuggestionInbox
+  >;
   agentProposals?: import("./agent.ts").AgentProposal[];
 };
 export type Bootstrap = State & {

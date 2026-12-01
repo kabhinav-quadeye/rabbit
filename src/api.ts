@@ -2,7 +2,7 @@ import { Platform } from "react-native";
 import Constants from "expo-constants";
 import * as SecureStore from "expo-secure-store";
 import type { Bootstrap, Post } from "./types";
-import { goalWebFetchPath } from "./goal-webfetch";
+import { goalWebFetchPath, goalSuggestionsPath } from "./goal-webfetch";
 import { firebaseAuth, firebaseService } from "./firebase";
 export { firebaseEnabled } from "./firebase";
 const nativeHost = Constants.expoConfig?.hostUri?.split(":")[0] ?? "localhost";
@@ -47,7 +47,9 @@ export async function request<T = unknown>(
   input?: unknown,
 ): Promise<T> {
   const connection = path === "/agent/connection";
-  const goalWebFetch = path === goalWebFetchPath;
+  const route = path.split("?")[0];
+  const goalWebFetch =
+    route === goalWebFetchPath || route === goalSuggestionsPath;
   if (firebaseService && !connection && !goalWebFetch)
     return firebaseService.request<T>(path, method, input);
   const bearer = firebaseAuth

@@ -120,9 +120,40 @@ test(
         `http://127.0.0.1:${secondPort}/api/agent/goal-suggestions?${params}&description=New+task`,
       );
       assert.equal(suggestion.status, 200);
-      assert.ok(!(await suggestion.json()).reviewPath.includes(webFetchKey));
+      assert.deepEqual(await suggestion.json(), { status: "queued" });
+      const inboxPath = `/agent/goal-suggestions?goalId=${goal.id}`;
+      const list = () =>
+        call(inboxPath, token, undefined, "GET", secondPort).then((res) =>
+          res.json(),
+        );
+      const pending = await list();
+      assert.equal(pending.length, 1);
+      assert.equal(pending[0].description, "New task");
       assert.equal(
         (await owner<{ tasks: unknown[] }>("/goals")).tasks.length,
+        1,
+      );
+      await assert.rejects(
+        setDoc(doc(dbs[0], "goalSuggestionInboxes", uid, "goals", goal.id), {
+          pending: [],
+        }),
+        /permission/i,
+      );
+      const review = { goalId: goal.id, suggestionId: pending[0].id };
+      const taskApprovals = await Promise.all([
+        call("/agent/goal-suggestions", token, review),
+        call("/agent/goal-suggestions", token, review, "POST", secondPort),
+      ]);
+      assert.deepEqual(
+        taskApprovals.map((res) => res.status).sort(),
+        [200, 404],
+      );
+      assert.deepEqual(await list(), []);
+      const approvedTasks = (
+        await owner<{ tasks: { description: string }[] }>("/goals")
+      ).tasks;
+      assert.equal(
+        approvedTasks.filter((task) => task.description === "New task").length,
         1,
       );
       await assert.rejects(
@@ -178,6 +209,16 @@ test(
       assert.equal(
         (await call("/agent/connection", await agent.user.getIdToken(), {}))
           .status,
+        401,
+      );
+      assert.equal(
+        (
+          await call(
+            "/agent/goal-suggestions",
+            await agent.user.getIdToken(),
+            review,
+          )
+        ).status,
         401,
       );
       assert.equal(

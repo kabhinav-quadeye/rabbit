@@ -2,10 +2,10 @@ import { createHash, randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { AppError } from "./domain.ts";
 import {
-  goalTaskReviewPath,
   parseGoalTaskSuggestion,
   validWebFetchGoalId,
 } from "../src/goal-webfetch.ts";
+import type { GoalSuggestionAction } from "./goal-suggestions.ts";
 import { handleMcp, type AgentTools } from "./mcp.ts";
 
 type Result<T> = T | Promise<T>;
@@ -55,18 +55,20 @@ async function serveGoalWebFetch(
   keys: AgentKeyStore,
   authenticate: (req: IncomingMessage) => Result<string>,
   actions: (uid: string) => AgentTools,
+  inbox: GoalSuggestionAction,
 ) {
   const query = new URL(req.url ?? "/", "http://localhost").searchParams;
   const method = req.method;
   const canManage = endpoint === "goals";
+  const allow = "GET, POST, DELETE, OPTIONS";
   res.setHeader("Referrer-Policy", "no-referrer");
   res.setHeader("X-Robots-Tag", "noindex, nofollow");
-  if (canManage && method === "OPTIONS") {
+  if (method === "OPTIONS") {
     res
       .writeHead(204, {
         "Access-Control-Allow-Origin": "*",
         "Access-Control-Allow-Headers": "Content-Type, Authorization",
-        "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+        "Access-Control-Allow-Methods": allow,
       })
       .end();
     return;
@@ -95,8 +97,40 @@ async function serveGoalWebFetch(
     return;
   }
 
+  const review =
+    !canManage &&
+    (((method === "POST" || method === "DELETE") && !query.has("token")) ||
+      (method === "GET" && !query.has("token") && !!req.headers.authorization));
+  if (review) {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    const uid = await authenticate(req);
+    if (method === "GET") {
+      const goalId = query.get("goalId");
+      if (!validWebFetchGoalId(goalId))
+        throw new AppError("Choose a valid goal.");
+      sendJson(res, await inbox(uid, goalId, { kind: "list" }));
+      return;
+    }
+    const { goalId, suggestionId } = await readJsonBody(req);
+    if (!validWebFetchGoalId(goalId))
+      throw new AppError("Choose a valid goal.");
+    if (
+      typeof suggestionId !== "string" ||
+      !/^[a-f0-9]{64}$/.test(suggestionId)
+    )
+      throw new AppError("Choose a valid suggestion.");
+    sendJson(
+      res,
+      await inbox(uid, goalId, {
+        kind: method === "POST" ? "approve" : "dismiss",
+        id: suggestionId,
+      }),
+    );
+    return;
+  }
+
   if (method !== "GET") {
-    res.setHeader("Allow", canManage ? "GET, POST, DELETE, OPTIONS" : "GET");
+    res.setHeader("Allow", allow);
     throw new AppError("Method not allowed.", 405);
   }
   const goalId = query.get("goalId");
@@ -111,8 +145,16 @@ async function serveGoalWebFetch(
   if (endpoint === "goal-suggestions") {
     const suggestion = parseGoalTaskSuggestion(query);
     if (!suggestion) throw new AppError("Enter a task of 1–500 characters.");
-    await actions(uid).goal(goalId, false);
-    sendJson(res, { reviewPath: goalTaskReviewPath(suggestion) });
+    sendJson(
+      res,
+      await inbox(uid, goalId, {
+        kind: "queue",
+        suggestion: {
+          id: digest(suggestion.description),
+          description: suggestion.description,
+        },
+      }),
+    );
     return;
   }
   const offset = Number(query.get("offset") ?? 0);
@@ -152,10 +194,19 @@ export async function serveAgent(
   keys: AgentKeyStore,
   authenticate: (req: IncomingMessage) => Result<string>,
   actions: (uid: string) => AgentTools,
+  inbox: GoalSuggestionAction,
 ) {
   try {
     if (endpoint === "goals" || endpoint === "goal-suggestions") {
-      await serveGoalWebFetch(req, res, endpoint, keys, authenticate, actions);
+      await serveGoalWebFetch(
+        req,
+        res,
+        endpoint,
+        keys,
+        authenticate,
+        actions,
+        inbox,
+      );
       return;
     }
     if (endpoint === "mcp") {

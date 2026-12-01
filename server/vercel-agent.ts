@@ -29,6 +29,7 @@ export function vercelAgent(endpoint: AgentEndpoint) {
       agent.keys,
       (request) => agent.authenticate(request.headers.authorization),
       agent.actions,
+      agent.inbox,
     );
   };
 }

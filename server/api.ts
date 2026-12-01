@@ -22,6 +22,10 @@ import {
   type AgentKeyStore,
   type AgentEndpoint,
 } from "./agent-api.ts";
+import {
+  changeGoalSuggestions,
+  type GoalSuggestionAction,
+} from "./goal-suggestions.ts";
 import type { State } from "../src/types.ts";
 
 type Options = {
@@ -68,6 +72,30 @@ export function createApi(options: Options = {}) {
   };
   save(state);
   let service = createService(state, save);
+  const localInbox: GoalSuggestionAction = (uid, goalId, command) => {
+    const { goal } = service.goalSnapshot(uid, goalId, false);
+    const key = JSON.stringify([uid, goalId]);
+    const update = changeGoalSuggestions(
+      goal,
+      command,
+      state.goalSuggestionInboxes?.[key],
+    );
+    if (!update.next) return update.result;
+    const next = {
+      ...state,
+      goalSuggestionInboxes: {
+        ...state.goalSuggestionInboxes,
+        [key]: update.next,
+      },
+    };
+    const changed = createService(next, save);
+    const task = update.description
+      ? changed.createTask(uid, goalId, { description: update.description })[0]
+      : null;
+    if (!task) save(next);
+    service = changed;
+    return task ?? update.result;
+  };
   const localKeys: AgentKeyStore = {
     expires(uid) {
       return (
@@ -174,6 +202,7 @@ export function createApi(options: Options = {}) {
                 return proposal;
               },
             })),
+          firebaseAgent?.inbox ?? localInbox,
         );
         return;
       }
